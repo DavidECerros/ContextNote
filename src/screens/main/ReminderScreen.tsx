@@ -158,7 +158,7 @@ export default function RemindersScreen({ navigation }: any) {
     // Notificar cada recordatorio
     for (const r of hits) {
       await notify("ContextNote", `Recordatorio: ${r.title}`);
-      await markTriggered(r.id, "datetime");
+      await markTriggered(r.id, "schedule");
     }
 
     Alert.alert("Listo", `Se activaron ${hits.length} recordatorio(s).`);

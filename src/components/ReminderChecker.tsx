@@ -1,4 +1,15 @@
-
+/**
+ * ReminderChecker.tsx — Motor de activaciones en background (Avance 2)
+ *
+ * CAMBIOS RESPECTO AL ORIGINAL:
+ * ─ "datetime" → "schedule" en todos los markTriggered() y filtros
+ *   (activation_history.trigger_source acepta 'location' | 'schedule')
+ * ─ markTriggered() ahora recibe coordenadas opcionales para location
+ * ─ El checker de ubicación pasa lat/lng al marcar la activación
+ * ─ El checker de horario usa reminder.schedules[] del nuevo esquema
+ *   en lugar de reminder.scheduledDate / reminder.scheduledTime
+ * ─ Se respeta reminder.isActive (no is_enabled / is_completed)
+ */
 
 import { useEffect, useRef } from "react";
 import { AppState } from "react-native";
@@ -13,10 +24,10 @@ import { distanceMeters } from "../utils/geo";
 
 export default function ReminderChecker() {
   const { reminders, markTriggered } = useReminders();
-  const appState = useRef(AppState.currentState);
-  const lastCheckDatetime = useRef<string[]>([]); // IDs notificados por fecha
-  const lastCheckLocation = useRef<string[]>([]); // IDs notificados por ubicación
-  const initialized = useRef(false);
+  const appState               = useRef(AppState.currentState);
+  const lastCheckSchedule      = useRef<string[]>([]);  // IDs ya notificados hoy por horario
+  const lastCheckLocation      = useRef<string[]>([]);  // IDs ya notificados por ubicación
+  const initialized            = useRef(false);
 
   // Configurar canal de notificaciones al montar
   useEffect(() => {
@@ -28,43 +39,60 @@ export default function ReminderChecker() {
   }, []);
 
   useEffect(() => {
-    // ============ VERIFICAR RECORDATORIOS POR FECHA/HORA ============
-    const checkDatetimeReminders = async () => {
-      const now = new Date();
+    // ── Verificar recordatorios por HORARIO ───────────────────────────────
+    const checkScheduleReminders = async () => {
+      const now        = new Date();
+      const todayDay   = now.getDay() === 0 ? 7 : now.getDay(); // 1=Lun..7=Dom
+      const nowMinutes = now.getHours() * 60 + now.getMinutes();
 
       const hits = reminders.filter((r) => {
-        if (lastCheckDatetime.current.includes(r.id)) return false;
-        if (!r.isEnabled || r.isCompleted) return false;
-        if (r.reminderType === "location") return false;
-        if (!r.scheduledDate) return false;
+        if (lastCheckSchedule.current.includes(r.id)) return false;
+        if (!r.isActive)                               return false;
+        if (r.triggerType === "location")              return false;
+        if (!r.schedules || r.schedules.length === 0) return false;
 
-        const [year, month, day] = r.scheduledDate.split("-").map(Number);
-        const [hours, minutes] = (r.scheduledTime || "00:00")
-          .split(":")
-          .map(Number);
-        const scheduled = new Date(year, month - 1, day, hours, minutes);
+        // Revisar si algún horario del recordatorio ya debería disparar
+        return r.schedules.some((s) => {
+          const [h, m]      = s.timeStart.split(":").map(Number);
+          const schedMinutes = h * 60 + m;
 
-        return scheduled <= now;
+          // Ventana de ±2 minutos para no perder el disparo
+          if (Math.abs(schedMinutes - nowMinutes) > 2) return false;
+
+          // Verificar día de la semana si aplica
+          if (s.daysOfWeek && !s.daysOfWeek.includes(todayDay)) return false;
+
+          // Verificar vigencia
+          if (s.activeFrom) {
+            const from = new Date(s.activeFrom);
+            if (now < from) return false;
+          }
+          if (s.activeUntil) {
+            const until = new Date(s.activeUntil);
+            if (now > until) return false;
+          }
+
+          return true;
+        });
       });
 
       for (const r of hits) {
-        lastCheckDatetime.current.push(r.id);
-        markTriggered(r.id, "datetime");
+        lastCheckSchedule.current.push(r.id);
+        // "schedule" es el nuevo tipo (antes era "datetime")
+        await markTriggered(r.id, "schedule");
         await notify(
           "ContextNote - Recordatorio",
-          r.title + (r.note ? `\n${r.note}` : "")
+          r.title + (r.description ? `\n${r.description}` : "")
         );
       }
     };
 
-    // ============ VERIFICAR RECORDATORIOS POR UBICACIÓN (GEOFENCING) ============
+    // ── Verificar recordatorios por UBICACIÓN (geofencing) ────────────────
     const checkLocationReminders = async () => {
       try {
-        // Verificar permisos de ubicación
         const { status } = await Location.getForegroundPermissionsAsync();
         if (status !== "granted") return;
 
-        // Obtener ubicación actual
         const position = await Location.getCurrentPositionAsync({
           accuracy: Location.Accuracy.Balanced,
         });
@@ -72,61 +100,54 @@ export default function ReminderChecker() {
         const userLat = position.coords.latitude;
         const userLng = position.coords.longitude;
 
-        // Filtrar recordatorios por ubicación
         const locationReminders = reminders.filter((r) => {
           if (lastCheckLocation.current.includes(r.id)) return false;
-          if (!r.isEnabled || r.isCompleted) return false;
-          if (r.reminderType === "datetime") return false;
-          if (!r.latitude || !r.longitude) return false;
+          if (!r.isActive)                               return false;
+          if (r.triggerType === "schedule")              return false;
+          if (!r.locations || r.locations.length === 0) return false;
           return true;
         });
 
         for (const r of locationReminders) {
-          // Calcular distancia entre usuario y recordatorio
-          const distance = distanceMeters(
-            userLat,
-            userLng,
-            r.latitude!,
-            r.longitude!
-          );
+          // Verificar todas las ubicaciones vinculadas al recordatorio
+          const inRange = r.locations.some((loc) => {
+            const distance = distanceMeters(
+              userLat, userLng,
+              loc.latitude, loc.longitude
+            );
+            return distance <= loc.radiusMeters;
+          });
 
-          const radius = r.radiusMeters || 300;
-
-          // Si está dentro del radio, notificar
-          if (distance <= radius) {
+          if (inRange) {
             lastCheckLocation.current.push(r.id);
-            markTriggered(r.id, "location");
+            // Pasar coordenadas del usuario para guardar en latitude_snap / longitude_snap
+            await markTriggered(r.id, "location", userLat, userLng);
             await notify(
               "ContextNote - Llegaste al lugar",
-              r.title + (r.note ? `\n${r.note}` : "")
+              r.title + (r.description ? `\n${r.description}` : "")
             );
           }
         }
       } catch (error) {
-        // Silenciar errores de ubicación para no molestar al usuario
         console.log("Error verificando ubicación:", error);
       }
     };
 
-    // ============ FUNCIÓN PRINCIPAL ============
-    const checkAllReminders = async () => {
-      await checkDatetimeReminders();
+    // ── Loop principal ────────────────────────────────────────────────────
+    const checkAll = async () => {
+      await checkScheduleReminders();
       await checkLocationReminders();
     };
 
-    // Verificar inmediatamente al montar
-    checkAllReminders();
+    checkAll();
+    const interval = setInterval(checkAll, 30000);
 
-    // Verificar cada 30 segundos
-    const interval = setInterval(checkAllReminders, 30000);
-
-    // También verificar cuando la app vuelve al frente
     const subscription = AppState.addEventListener("change", (nextState) => {
       if (
         appState.current.match(/inactive|background/) &&
         nextState === "active"
       ) {
-        checkAllReminders();
+        checkAll();
       }
       appState.current = nextState;
     });
@@ -137,6 +158,5 @@ export default function ReminderChecker() {
     };
   }, [reminders, markTriggered]);
 
-  // Este componente no renderiza nada
   return null;
 }

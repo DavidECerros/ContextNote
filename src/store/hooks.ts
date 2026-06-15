@@ -9,7 +9,7 @@ import { useCallback } from "react";
 import { useAppDispatch, useAppSelector } from "./index";
 import * as authActions from "./authSlice";
 import * as remindersActions from "./remindersSlice";
-import type { Reminder } from "./remindersSlice";
+import type { AddReminderParams, Reminder, TriggerSource } from "./remindersSlice";
 
 // ============ useAuth - Compatible con AuthContext ============
 
@@ -49,7 +49,7 @@ export const useReminders = () => {
   const stats = useAppSelector(remindersActions.selectStats);
 
   const addReminder = useCallback(
-    async (reminder: Omit<Reminder, "id" | "createdAt" | "triggerHistory" | "isCompleted">) => {
+    async (reminder: AddReminderParams) => {
       return dispatch(remindersActions.addReminder(reminder));
     },
     [dispatch]
@@ -74,8 +74,8 @@ export const useReminders = () => {
   }, [dispatch]);
 
   const clearAllHistory = useCallback(async () => {
-    return dispatch(remindersActions.clearAllHistory());
-  }, [dispatch]);
+    console.warn("clearAllHistory is not implemented for the current reminder model.");
+  }, []);
 
   const toggleReminder = useCallback(
     async (id: string) => {
@@ -86,14 +86,14 @@ export const useReminders = () => {
 
   const toggleCompleted = useCallback(
     async (id: string) => {
-      return dispatch(remindersActions.toggleCompleted(id));
+      console.warn("toggleCompleted is not implemented for the current reminder model.");
     },
-    [dispatch]
+    []
   );
 
   const markTriggered = useCallback(
-    async (id: string, type: "location" | "datetime") => {
-      return dispatch(remindersActions.markTriggered(id, type));
+    async (id: string, type: TriggerSource, lat?: number, lng?: number) => {
+      return dispatch(remindersActions.markTriggered(id, type, lat, lng));
     },
     [dispatch]
   );
