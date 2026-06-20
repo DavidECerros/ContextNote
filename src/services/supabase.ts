@@ -9,12 +9,23 @@
  * Los tipos DbReminder* reflejan exactamente las columnas del script SQL.
  */
 
+import Constants from "expo-constants";
 import { createClient } from "@supabase/supabase-js";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
 // ============ CONFIGURACIÓN ============
-const SUPABASE_URL      = "https://nlpyzsvzcfzwitoremji.supabase.co";
-const SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY || "";
+const SUPABASE_URL = "https://nlpyzsvzcfzwitoremji.supabase.co";
+const SUPABASE_ANON_KEY =
+  process.env.SUPABASE_ANON_KEY ||
+  (Constants.expoConfig?.extra as { SUPABASE_ANON_KEY?: string })?.SUPABASE_ANON_KEY ||
+  (Constants.manifest?.extra as { SUPABASE_ANON_KEY?: string })?.SUPABASE_ANON_KEY ||
+  "sb_publishable_U6adFme6-3NFUBCIZ-p6ww_FqHzL2vY";
+
+if (!SUPABASE_ANON_KEY) {
+  console.warn(
+    "Supabase anon key is missing. Set SUPABASE_ANON_KEY in app.json extra or environment variables."
+  );
+}
 
 // ============ CLIENTE ============
 export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {

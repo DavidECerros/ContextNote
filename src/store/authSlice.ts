@@ -118,7 +118,7 @@ export const login = (email: string, password: string) => async (dispatch: AppDi
 };
 
 // Registro con Supabase Auth nativo
-export const register = (email: string, password: string, name: string) => async (dispatch: AppDispatch) => {
+export const register = (email: string, password: string, name: string) => async (dispatch: AppDispatch): Promise<{ success: boolean; message: string }> => {
   dispatch(setLoading(true));
   dispatch(setError(null));
 
@@ -131,28 +131,53 @@ export const register = (email: string, password: string, name: string) => async
       },
     });
 
+    console.log("[authSlice] signUp result:", { data, error });
+
     if (error) {
+      let message = error.message;
       // Traducir errores comunes
       if (error.message.includes("already registered")) {
-        dispatch(setError("Este email ya está registrado"));
+        message = "Este email ya está registrado";
       } else if (error.message.includes("Password should be")) {
-        dispatch(setError("La contraseña debe tener al menos 6 caracteres"));
-      } else {
-        dispatch(setError(error.message));
+        message = "La contraseña debe tener al menos 6 caracteres";
+      } else if (error.message.includes("rate limit")) {
+        message = "Demasiados intentos. Intenta con otro email o espera unos minutos";
       }
-      return false;
+      dispatch(setError(message));
+      return { success: false, message };
     }
 
-    if (data.user) {
-      dispatch(setUser(mapSupabaseUser(data.user)));
-      return true;
+    const authUser = data?.user || (data as any)?.session?.user;
+    console.log("[authSlice] authUser:", authUser);
+
+    if (authUser) {
+      const { error: insertError } = await supabase
+        .from("users")
+        .insert({
+          user_id: authUser.id,
+          email: authUser.email,
+          full_name: name,
+          avatar_url: null,
+        });
+
+      if (insertError) {
+        console.warn("Error insertando usuario en public.users:", insertError.message);
+      }
+
+      dispatch(setUser(mapSupabaseUser(authUser)));
+      const message = "Cuenta creada correctamente";
+      dispatch(setError(null));
+      return { success: true, message };
     }
 
-    dispatch(setError("Error al crear cuenta"));
-    return false;
+    const pendingMessage = "Cuenta creada. Revisa tu correo para confirmar.";
+    dispatch(setError(pendingMessage));
+    return { success: false, message: pendingMessage };
   } catch (err) {
-    dispatch(setError("Error de conexión"));
-    return false;
+    console.error("[authSlice] register exception:", err);
+    const message = "Error de conexión";
+    dispatch(setError(message));
+    return { success: false, message };
   }
 };
 

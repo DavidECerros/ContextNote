@@ -40,11 +40,16 @@ export default function RegisterScreen({ navigation }: Props) {
   const onRegister = async () => {
     if (!validate()) return;
 
-    const ok = await register(email.trim(), password, name.trim());
+    const result = await register(email.trim(), password, name.trim());
+    console.log("[RegisterScreen] register result:", result);
+
+    const ok = typeof result === "boolean" ? result : result.success;
+    const message = typeof result === "object" && result.message ? result.message : error || "No se pudo crear la cuenta";
+
     if (ok) {
-      Alert.alert("Exito", "Cuenta creada correctamente");
+      Alert.alert("Éxito", message);
     } else {
-      Alert.alert("Error", error || "No se pudo crear la cuenta");
+      Alert.alert("Error", message);
     }
   };
 

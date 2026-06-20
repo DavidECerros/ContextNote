@@ -38,6 +38,9 @@
       },
       "package": "com.anonymous.ContextNote"
     },
+    "extra": {
+      "SUPABASE_ANON_KEY": "sb_publishable_U6adFme6-3NFUBCIZ-p6ww_FqHzL2vY"
+    },
     "web": {
       "favicon": "./assets/favicon.png"
     }
